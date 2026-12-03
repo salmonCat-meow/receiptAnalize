@@ -6,6 +6,12 @@ const MAX_FILE_BYTES = 4 * 1024 * 1024;
 const MAX_REQUEST_BYTES = MAX_FILE_BYTES + 64 * 1024;
 const ALLOWED_MIME_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const DEFAULT_MODEL = "google/gemma-4-26b-a4b-it:free";
+/* 기본 모델 사용 시 OpenRouter가 순서대로 시도할 이미지 입력 지원 무료 모델 목록입니다. */
+const FALLBACK_MODELS = [
+  DEFAULT_MODEL,
+  "google/gemma-4-31b-it:free",
+  "nvidia/nemotron-3.5-super-vl:free"
+];
 
 /* 서버리스 함수의 메서드, 요청 크기 및 이미지 입력을 확인합니다. */
 module.exports = async function handler(request, response) {
@@ -176,12 +182,17 @@ async function requestOpenRouter(image, apiKey) {
         "X-Title": "Smart Household Ledger"
       },
       body: JSON.stringify({
-        // 기본 무료 모델이 제한되면 이미지 입력을 지원하는 무료 모델을 시도합니다.
+        // 기본 무료 모델이 제한되면 이미지 입력을 지원하는 무료 모델을 차례로 시도합니다.
+        // 두 Gemma 무료 모델은 같은 제공업체(Google AI Studio) 한도를 공유하므로
+        // 다른 제공업체(NVIDIA)의 무료 비전 모델을 마지막 예비 모델로 둡니다.
         ...(model === DEFAULT_MODEL
-          ? { models: [model, "google/gemma-4-31b-it:free"] }
+          ? { models: FALLBACK_MODELS }
           : { model }),
         temperature: 0.1,
-        max_tokens: 1800,
+        // 추론형 예비 모델은 출력 토큰을 추론에 먼저 쓰므로 JSON 답변까지 남도록 여유를 둡니다.
+        max_tokens: 6000,
+        // 추론 지원 모델의 추론량을 낮춰 응답 시간과 토큰 소모를 줄입니다.
+        reasoning: { effort: "low" },
         messages: [
           {
             role: "system",
